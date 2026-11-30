@@ -881,6 +881,12 @@ class ProfileOriginTests(LocalCITests):
                  ({'environment': {'GIT_DIR': 'elsewhere'}}, 'may not set GIT_DIR'),
                  ({'environment': {'GIT_CONFIG_COUNT': '1'}}, 'may not set GIT_CONFIG_COUNT'),
                  ({'environment': {'MERGE_EVIDENCE_PYTHON': '/x'}}, 'may not set MERGE_EVIDENCE_PYTHON'),
+                 # Windows environment names are case-insensitive: Git honors git_dir as GIT_DIR.
+                 ({'environment': {'git_index_file': 'elsewhere'}}, 'may not set git_index_file'),
+                 ({'environment': {'git_dir': 'elsewhere'}}, 'may not set git_dir'),
+                 ({'environment': {'Git_Config_Global': 'elsewhere'}}, 'may not set Git_Config_Global'),
+                 ({'environment': {'git_config_count': '0'}}, 'may not set git_config_count'),
+                 ({'environment': {'merge_evidence_python': '/x'}}, 'may not set merge_evidence_python'),
                  ({'steps': [['unit/fast', '{python}', '-c', '1']]}, 'step name'),
                  ({'steps': [['lint:js', '{python}', '-c', '1']]}, 'step name')]
         for change, expected in cases:
@@ -913,11 +919,11 @@ class ProfileOriginTests(LocalCITests):
 
     def test_empty_sources_list_and_ordinary_environment_still_pass(self):
         self.profile['sources'] = []
-        self.profile['environment'] = {'CI': '1', 'GIT_AUTHOR_NAME': 'x'}
+        self.profile['environment'] = {'CI': '1', 'GIT_AUTHOR_NAME': 'x', 'git_committer_name': 'y'}
         self.commit_profile()
         result, report, _ = self.launch()
         self.assertEqual(report['status'], 'passed', report)
-        self.assertEqual(report['declared_environment_keys'], ['CI', 'GIT_AUTHOR_NAME'])
+        self.assertEqual(report['declared_environment_keys'], ['CI', 'GIT_AUTHOR_NAME', 'git_committer_name'])
 
     def test_receipt_hashes_the_manifest_that_was_used(self):
         result, report, _ = self.launch()

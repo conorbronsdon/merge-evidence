@@ -73,7 +73,9 @@ def reserved_environment_names(env):
     """Names a profile may not set: they would undo the scrub or the handoff."""
     names = subprocess.check_output([GIT, 'rev-parse', '--local-env-vars'],
                                     text=True, env=env).split()
-    return {*names, 'UV_PROJECT_ENVIRONMENT', 'UV_WORKING_DIRECTORY', PYTHON_HANDOFF}
+    # Uppercased: Windows environment names are case-insensitive, so Git and a
+    # child Python read git_dir as GIT_DIR. Compare with name.upper().
+    return {name.upper() for name in (*names, 'UV_PROJECT_ENVIRONMENT', 'UV_WORKING_DIRECTORY', PYTHON_HANDOFF)}
 
 
 def git(root, env, *args):
@@ -380,7 +382,7 @@ def run(args, profiles):
         env = clean_environment()
         reserved = reserved_environment_names(env)
         for name in profile.get('environment', {}):
-            if name in reserved or name.startswith('GIT_CONFIG_'):
+            if name.upper() in reserved or name.upper().startswith('GIT_CONFIG_'):
                 raise ValueError(f'profile "environment" may not set {name}: the launcher controls it')
         env.update(profile.get('environment', {}))
         report['declared_environment_keys'] = sorted(profile.get('environment', {}))
