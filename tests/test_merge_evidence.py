@@ -800,6 +800,14 @@ class ProfileOriginTests(LocalCITests):
         self.assertIn('widget: setup_failed (checkout must be clean, including untracked files); receipt=',
                       result.stdout)
 
+    def test_failed_step_is_named_with_its_exit_code_on_the_final_line(self):
+        self.profile['steps'] = [['red', '{python}', '-c', 'raise SystemExit(7)']]
+        self.commit_profile()
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['reason'], 'step red: exited 7')
+        self.assertIn('widget: failed (step red: exited 7); receipt=', result.stdout)
+
     def test_passing_final_line_has_no_reason(self):
         result, report, _ = self.launch()
         self.assertEqual(report['status'], 'passed')
@@ -867,7 +875,9 @@ class ProfileOriginTests(LocalCITests):
                  ({'steps': [['n', '{python}', '{root.x}']]}, 'unknown placeholder'),
                  ({'steps': [['n', '{python}', '{nope}']]}, 'unknown placeholder'),
                  ({'steps': [['n', '{python}', 'a { b']]}, 'unknown placeholder'),
-                 ({'sources': ['input.txt', 'missing.lock']}, 'source not found at the head commit: missing.lock')]
+                 ({'sources': ['input.txt', 'missing.lock']}, 'source not found at the head commit: missing.lock'),
+                 ({'steps': [['unit/fast', '{python}', '-c', '1']]}, 'step name'),
+                 ({'steps': [['lint:js', '{python}', '-c', '1']]}, 'step name')]
         for change, expected in cases:
             with self.subTest(change=change):
                 saved = dict(self.profile)
@@ -905,6 +915,7 @@ def load_tests(loader, tests, pattern):
     for name in ('test_profile_without_origin_is_setup_failed',
                  'test_final_line_names_the_refusal_reason',
                  'test_passing_final_line_has_no_reason',
+                 'test_failed_step_is_named_with_its_exit_code_on_the_final_line',
                  'test_origin_comparison_ignores_case',
                  'test_secrets_in_remote_stay_out_of_a_refusal',
                  'test_blocked_path_is_refused_then_passes_once_removed',

@@ -16,7 +16,7 @@ All notable changes to merge-evidence are documented here. The format follows
 - Refusals before any step runs: wrong origin, dirty tree, hidden index
   entries, a base that is not an ancestor, missing required paths, blocked
   paths, and a selected Python that is missing or will not start.
-- `invalidated` status when the checkout changes during the run.
+- `invalidated` status when the checkout changes during a run that otherwise passed.
 - `--python` selection, with an optional handoff variable for shell
   entrypoints that look up Python themselves.
 - Advisory `budget_seconds` per profile.

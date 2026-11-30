@@ -13,7 +13,7 @@ One file, `merge_evidence.py`, standard library only. Tests live in `tests/test_
 
 ## Before you finish
 
-Run `python -m unittest discover -s tests`. It takes a minute or two. Four tests are POSIX-only and skip on Windows, so a Windows pass does not cover the process-group guard.
+Run `python -m unittest discover -s tests`. It takes a minute or two. Four tests skip on Windows. Two of them are the process-group tests, so a Windows pass does not cover that guard.
 
 ## Data in this repo
 

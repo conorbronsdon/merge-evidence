@@ -54,7 +54,10 @@ A refused or failed run says why on that last line:
 
 ```
 web-app: setup_failed (checkout must be clean, including untracked files); receipt=...
+web-app: failed (step tests: exited 1); receipt=...
 ```
+
+Some refusals that come from Git itself, such as a base ref that does not exist, report only the error type. Raw Git output is kept out of the receipt because it can carry credentials from a remote URL.
 
 Exit code 0 means every step passed and the checkout did not change. A run that did not pass exits 1, or 130 when interrupted. A bad command line exits 2.
 
@@ -107,7 +110,7 @@ Before any step runs, the launcher stops with `setup_failed` when:
 - the Python passed to `--python` is missing or will not start
 - a step's program is named `python`, `python3` or `py`, with or without a directory in front. Use `{python}`. Only the program is checked; a `python3` typed inside a shell command or passed to `{uv}` is not seen
 - a `sources` file does not exist at the head commit
-- the profile is malformed: no steps, a step that is not a list of strings, an `environment` value that is not a string, or a step argument with an unknown `{placeholder}`
+- the profile is malformed: no steps, a step that is not a list of strings, a step name with characters other than letters, digits, `.`, `_` and `-`, an `environment` value that is not a string, or a step argument with an unknown `{placeholder}`
 
 It never pulls, resets, stashes or cleans. It reads the base ref as it is locally, so fetch first.
 
@@ -119,7 +122,7 @@ A run is recorded as `passed` only when all of these hold:
 - on POSIX, nothing in a step's process group was still running when the step ended
 - afterwards the head is the same commit, the tree is still clean and no index entry is hidden
 
-If the checkout changed during the run, the status becomes `invalidated`. Nothing is reverted.
+If the checkout changed during a run that otherwise passed, the status becomes `invalidated`. A run that failed for another reason keeps that status, with `inputs_changed` recorded in the receipt. Nothing is reverted.
 
 Other statuses are `failed`, `timeout`, `interrupted`, `setup_failed` and `error`. A partial run still leaves a receipt, with the steps that never started listed under `not_run`.
 
@@ -183,7 +186,7 @@ Receipts and logs contain local paths and whatever your checks print. Read them 
 python -m unittest discover -s tests
 ```
 
-The tests build real Git repositories in a temp directory and run real child processes, so they take a minute or two. Four are POSIX-only and skip on Windows.
+The tests build real Git repositories in a temp directory and run real child processes, so they take a minute or two. Four skip on Windows: the two process-group tests, and two that need a POSIX execute bit or a symlinked virtual environment.
 
 The demo GIF is recorded from `demo.tape` with [vhs](https://github.com/charmbracelet/vhs). `demo/setup.sh` builds the checkout and manifest it uses.
 

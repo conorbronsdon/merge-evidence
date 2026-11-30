@@ -109,6 +109,9 @@ def checked_profile(profile):
         if (not isinstance(step, list) or len(step) < 2
                 or not all(isinstance(part, str) and part for part in step)):
             raise ValueError('each step must be a list of strings: a name, then a command')
+        # The name becomes a log file name.
+        if not all(ch.isalnum() or ch in '._-' for ch in step[0]):
+            raise ValueError('a step name may use only letters, digits, ".", "_" and "-"')
     for key in ('sources', 'absent', 'required_paths'):
         value = profile.get(key, [])
         if not isinstance(value, list) or not all(isinstance(name, str) and name for name in value):
@@ -420,7 +423,11 @@ def run(args, profiles):
             raise ValueError('selected Python interpreter is not runnable') from None
         if probe.returncode != 0:
             raise ValueError('selected Python interpreter failed its identity probe')
-        report['python'] = {'selected': python, 'selected_identity': json.loads(probe.stdout),
+        try:
+            identity = json.loads(probe.stdout)
+        except ValueError:
+            raise ValueError('selected Python interpreter printed no identity') from None
+        report['python'] = {'selected': python, 'selected_identity': identity,
                             'handoff': PYTHON_HANDOFF if handoff else None}
         marker = profile.get('python_identity_marker')
         if handoff:
@@ -445,7 +452,9 @@ def run(args, profiles):
                     output / f'{index:02}-{name}.log', marker)
             save(receipt, report)
             if step['status'] != 'passed':
-                report['status'] = step['status']
+                # Fixed text only: the step's own reason, or its exit code.
+                report.update(status=step['status'], reason=f'step {name}: ' + (
+                    step.get('reason') or f'exited {step.get("exit_code")}'))
                 break
         else:
             report['status'] = 'passed'
