@@ -4,7 +4,8 @@
 A profile in the manifest names a repository, the files that define its checks
 and the commands to run. merge-evidence refuses a checkout that is dirty, has
 hidden index entries, points at another origin or is not ahead of its base. It
-then runs each step with a scrubbed environment and the Python you selected,
+then runs each step with Git's repository selectors removed from the
+environment and the Python you selected,
 and writes receipt.json: the head and base commits, every command, each log's
 SHA-256, and whether the checkout was still the same commit afterwards.
 
@@ -81,7 +82,7 @@ def repository_identity(remote):
         if parsed.hostname != 'github.com' or parsed.scheme not in ('https', 'ssh'):
             return None
         path = parsed.path.lstrip('/')
-    return path.rstrip('/').removesuffix('.git')
+    return path.rstrip('/').removesuffix('.git').lower()
 
 
 def expected_origin(profile):
@@ -89,7 +90,29 @@ def expected_origin(profile):
     origin = profile.get('origin')
     if not isinstance(origin, str) or not origin.strip('/') or origin.count('/') != 1:
         raise ValueError('profile needs "origin": "owner/name" (the GitHub repository it validates)')
-    return origin
+    return origin.lower()
+
+
+def checked_profile(profile):
+    """Refuse a malformed profile with a plain reason before anything runs."""
+    steps = profile.get('steps')
+    if not isinstance(steps, list) or not steps:
+        raise ValueError('profile needs "steps": a non-empty list')
+    for step in steps:
+        if (not isinstance(step, list) or len(step) < 2
+                or not all(isinstance(part, str) and part for part in step)):
+            raise ValueError('each step must be a list of strings: a name, then a command')
+    for key in ('sources', 'absent', 'required_paths'):
+        value = profile.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(name, str) and name for name in value):
+            raise ValueError(f'profile "{key}" must be a list of paths')
+    if not isinstance(profile.get('branch'), str) or not profile['branch']:
+        raise ValueError('profile needs "branch": the default base branch')
+    environment = profile.get('environment', {})
+    if not isinstance(environment, dict) or not all(
+            isinstance(key, str) and isinstance(value, str) for key, value in environment.items()):
+        raise ValueError('profile "environment" must map names to strings')
+    return profile
 
 
 def load_profiles(manifest):
@@ -131,8 +154,11 @@ def stop_owned(process):
 
 
 def runtimes(python):
-    bash = (Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'Git/bin/bash.exe'
-            if os.name == 'nt' else shutil.which('bash'))
+    if os.name == 'nt':
+        bash = Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'Git/bin/bash.exe'
+        bash = bash if os.path.isfile(str(bash)) else shutil.which('bash')
+    else:
+        bash = shutil.which('bash')
     node = shutil.which('node')
     npm = shutil.which('npm')
     if os.name == 'nt' and npm:
@@ -309,7 +335,8 @@ def run(args, profiles):
         f'{(started + timedelta(days=7)).date()}. Nothing here is deleted automatically.\n', encoding='utf-8')
     report = {'schema_version': 1, 'repository': args.repo, 'status': 'running',
               'started_at': started.isoformat(), 'steps': [],
-              'not_run': ['whitespace', *[s[0] for s in profiles[args.repo]['steps']]],
+              'not_run': ['whitespace', *[s[0] for s in profiles[args.repo].get('steps', [])
+                                          if isinstance(s, list) and s and isinstance(s[0], str)]],
               'coverage': 'the profile steps only; a step that skips checks internally still reports passed, so read its log',
               'launcher_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               'launcher_manifest_sha256': hashlib.sha256(args.manifest.read_bytes()).hexdigest()}
@@ -318,7 +345,7 @@ def run(args, profiles):
     root = env = head = budget = None
     handoff = False
     try:
-        profile = profiles[args.repo]
+        profile = checked_profile(profiles[args.repo])
         budget, budget_problem = budget_seconds(profile)
         if budget_problem:
             report['budget'] = {'invalid': budget_problem}

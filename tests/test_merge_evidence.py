@@ -805,6 +805,78 @@ class ProfileOriginTests(LocalCITests):
         self.assertEqual(report['status'], 'passed')
         self.assertIn('widget: passed; receipt=', result.stdout)
 
+    def test_origin_comparison_ignores_case(self):
+        self.git('remote', 'set-url', 'origin', 'https://github.com/Example-Org/Widget.git')
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'passed', report)
+
+    def test_secrets_in_remote_stay_out_of_a_refusal(self):
+        self.git('remote', 'set-url', 'origin', 'https://private-token@github.com/example-org/wrong.git')
+        result, report, output = self.launch()
+        self.assertEqual(report['status'], 'setup_failed')
+        self.assertNotIn('private-token', (output / 'receipt.json').read_text())
+        self.assertNotIn('private-token', result.stdout + result.stderr)
+
+    def test_blocked_path_is_refused_then_passes_once_removed(self):
+        self.profile['absent'] = ['HANDOFF.md']
+        (self.root / 'HANDOFF.md').write_text('wip\n')
+        self.commit_profile()
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'setup_failed')
+        self.assertEqual(report['reason'], 'merge-blocking file present: HANDOFF.md')
+        self.assertEqual(report['steps'], [])
+        self.git('rm', '-q', 'HANDOFF.md')
+        self.git('commit', '-qm', 'drop handoff')
+        self.head = self.git('rev-parse', 'HEAD')
+        self.git('update-ref', 'refs/remotes/origin/main', self.head)
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'passed', report)
+
+    def test_step_that_moves_head_invalidates_the_run(self):
+        self.profile['steps'] = [['commit', '{python}', '-c',
+            "import subprocess; subprocess.run(['git','-c','user.name=x','-c','user.email=x@example.invalid',"
+            "'commit','--allow-empty','-qm','moved'],check=True)"]]
+        self.commit_profile()
+        result, report, _ = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(report['status'], 'invalidated', report)
+        self.assertNotEqual(report['head_after'], report['head'])
+        self.assertEqual(report['status_after'], '')
+
+    def test_explicit_output_does_not_bypass_the_checkout_root_check(self):
+        result, report, _ = self.launch(extra=['--root', str(self.root / 'tools')])
+        self.assertEqual(report['status'], 'setup_failed')
+        self.assertEqual(report['reason'], 'root must name the checkout root')
+
+    def test_handoff_without_a_marker_is_refused(self):
+        self.profile['python_handoff'] = True
+        self.commit_profile()
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'setup_failed')
+        self.assertEqual(report['reason'], 'python_handoff needs a python_identity_marker')
+        self.assertEqual(report['steps'], [])
+
+    def test_malformed_profiles_leave_a_setup_failed_receipt(self):
+        cases = [({'steps': None}, 'non-empty list'), ({'steps': []}, 'non-empty list'),
+                 ({'steps': [[]]}, 'list of strings'), ({'steps': [['only-a-name']]}, 'list of strings'),
+                 ({'steps': [['n', 7]]}, 'list of strings'),
+                 ({'environment': {'CI': 1}}, 'names to strings'),
+                 ({'sources': 'input.txt'}, 'list of paths'), ({'branch': ''}, 'default base branch')]
+        for change, expected in cases:
+            with self.subTest(change=change):
+                saved = dict(self.profile)
+                self.profile.update(change)
+                if self.profile.get('steps') is None:
+                    del self.profile['steps']
+                self.commit_profile()
+                result, report, _ = self.launch()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                self.assertEqual(report['status'], 'setup_failed')
+                self.assertIn(expected, report['reason'])
+                self.assertEqual(report['steps'], [])
+                self.profile = saved
+
     def test_receipt_hashes_the_manifest_that_was_used(self):
         result, report, _ = self.launch()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -821,6 +893,13 @@ def load_tests(loader, tests, pattern):
     for name in ('test_profile_without_origin_is_setup_failed',
                  'test_final_line_names_the_refusal_reason',
                  'test_passing_final_line_has_no_reason',
+                 'test_origin_comparison_ignores_case',
+                 'test_secrets_in_remote_stay_out_of_a_refusal',
+                 'test_blocked_path_is_refused_then_passes_once_removed',
+                 'test_step_that_moves_head_invalidates_the_run',
+                 'test_explicit_output_does_not_bypass_the_checkout_root_check',
+                 'test_handoff_without_a_marker_is_refused',
+                 'test_malformed_profiles_leave_a_setup_failed_receipt',
                  'test_receipt_hashes_the_manifest_that_was_used'):
         suite.addTest(ProfileOriginTests(name))
     return suite

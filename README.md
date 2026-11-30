@@ -29,12 +29,19 @@ Python 3.10 or newer and Git. Nothing to install.
 ```bash
 git clone https://github.com/conorbronsdon/merge-evidence
 cd merge-evidence
-cp merge-evidence.example.json merge-evidence.json   # then edit: your repositories and steps
+cp merge-evidence.example.json merge-evidence.json
 python merge_evidence.py --list
+```
+
+On macOS and Linux the command may be `python3`.
+
+The example profiles point at repositories that do not exist, so edit `merge-evidence.json` before the first real run: set `origin` to your GitHub `owner/name`, and set `steps` to the commands your project already uses. In the checkout you want to validate, add `/.tmp/` to `.gitignore` and commit it, because receipts are written there by default. Then:
+
+```bash
 python merge_evidence.py --repo web-app --root /path/to/clean/checkout
 ```
 
-The run prints each step and ends with one line:
+The run prints each step and ends with one line. The first step, `whitespace`, is added by the launcher: it runs `git diff --check` between the base and the head, and fails on trailing whitespace or conflict markers in the change.
 
 ```
 RUN web-app: whitespace
@@ -49,7 +56,7 @@ A refused or failed run says why on that last line:
 web-app: setup_failed (checkout must be clean, including untracked files); receipt=...
 ```
 
-Exit code 0 means every step passed and the checkout did not change. Anything else is 1, or 130 when interrupted.
+Exit code 0 means every step passed and the checkout did not change. A run that did not pass exits 1, or 130 when interrupted. A bad command line exits 2.
 
 Keep the launcher and its manifest outside the repositories they validate. A change under review should not be able to rewrite its own gate.
 
@@ -98,7 +105,8 @@ Before any step runs, the launcher stops with `setup_failed` when:
 - the base commit is not an ancestor of the head
 - a `required_paths` entry is missing or an `absent` entry exists
 - the Python passed to `--python` is missing or will not start
-- a step launches `python`, `python3` or `py` by bare name
+- a step's program is `python`, `python3` or `py` by bare name. Only the program is checked; a `python3` typed inside a shell command or passed to `{uv}` is not seen
+- the profile is malformed: no steps, a step that is not a list of strings, or an `environment` value that is not a string
 
 It never pulls, resets, stashes or cleans. It reads the base ref as it is locally, so fetch first.
 
@@ -159,7 +167,8 @@ Receipts and logs contain local paths and whatever your checks print. Read them 
 
 ## Limits
 
-- **GitHub remotes only.** The origin check understands `https://github.com/...` and `git@github.com:...` URLs.
+- **GitHub remotes only.** The origin check understands `https://github.com/...` and `git@github.com:...` URLs, and ignores case.
+- **Steps inherit your environment.** Only Git's repository selectors, `GIT_CONFIG_*` and two `uv` project variables are removed. Tokens and keys in your shell reach every step, as they would if you ran the command yourself.
 - **A receipt is a record, not a signature.** Anyone who can run the launcher can write a receipt by hand. It makes an honest run easy to verify. It does not stop a dishonest one.
 - **It reports what the steps report.** A step that skips half its tests and exits 0 is recorded as passed. Read the log.
 - **Windows cannot check for leftover child processes.** The receipt says `"descendants": "unavailable"` there.
