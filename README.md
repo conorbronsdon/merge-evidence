@@ -87,9 +87,9 @@ Keep the launcher and its manifest outside the repositories they validate. A cha
 |---|---|
 | `origin` | Required. The GitHub `owner/name` the checkout's `origin` remote must point at |
 | `branch` | Required. The default base is `origin/<branch>`; override with `--base` |
-| `sources` | Required. Files that define the checks. The receipt records each one's blob ID at the tested commit |
+| `sources` | Required; the list may be empty. Files that define the checks. The receipt records each one's blob ID at the tested commit |
 | `steps` | Required. Each step is a name followed by a command. The first failure stops the run |
-| `environment` | Variables set for every step |
+| `environment` | Variables set for every step. It may not set the Git repository selectors (`GIT_DIR`, `GIT_INDEX_FILE` and the rest), `GIT_CONFIG_*`, the two `uv` project variables or `MERGE_EVIDENCE_PYTHON`. The launcher puts the selected Python's directory at the front of `PATH` after applying it |
 | `required_paths` | Paths that must exist first, such as an installed virtual environment. An untracked path here has to be ignored by Git, or the clean-tree check refuses the checkout first |
 | `absent` | Paths that must not exist, such as a handoff note that should never merge |
 | `budget_seconds` | Advisory time budget for the steps. Going over prints a warning and never fails the run |

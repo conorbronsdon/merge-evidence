@@ -69,6 +69,13 @@ def clean_environment():
     return env
 
 
+def reserved_environment_names(env):
+    """Names a profile may not set: they would undo the scrub or the handoff."""
+    names = subprocess.check_output([GIT, 'rev-parse', '--local-env-vars'],
+                                    text=True, env=env).split()
+    return {*names, 'UV_PROJECT_ENVIRONMENT', 'UV_WORKING_DIRECTORY', PYTHON_HANDOFF}
+
+
 def git(root, env, *args):
     return subprocess.check_output([GIT, '-C', str(root), *args], env=env,
                                    text=True, encoding='utf-8', stderr=subprocess.PIPE).strip()
@@ -112,10 +119,14 @@ def checked_profile(profile):
         # The name becomes a log file name.
         if not all(ch.isalnum() or ch in '._-' for ch in step[0]):
             raise ValueError('a step name may use only letters, digits, ".", "_" and "-"')
+    if 'sources' not in profile:
+        raise ValueError('profile needs "sources": the files that define its checks (may be empty)')
     for key in ('sources', 'absent', 'required_paths'):
         value = profile.get(key, [])
         if not isinstance(value, list) or not all(isinstance(name, str) and name for name in value):
             raise ValueError(f'profile "{key}" must be a list of paths')
+    if not isinstance(profile.get('python_handoff', False), bool):
+        raise ValueError('profile "python_handoff" must be true or false')
     if not isinstance(profile.get('branch'), str) or not profile['branch']:
         raise ValueError('profile needs "branch": the default base branch')
     marker = profile.get('python_identity_marker')
@@ -367,6 +378,10 @@ def run(args, profiles):
             report['budget'] = {'invalid': budget_problem}
         root = args.root.resolve(strict=True)
         env = clean_environment()
+        reserved = reserved_environment_names(env)
+        for name in profile.get('environment', {}):
+            if name in reserved or name.startswith('GIT_CONFIG_'):
+                raise ValueError(f'profile "environment" may not set {name}: the launcher controls it')
         env.update(profile.get('environment', {}))
         report['declared_environment_keys'] = sorted(profile.get('environment', {}))
         # Ensure --python also reaches scripts which probe Python on PATH.
