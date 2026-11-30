@@ -6,6 +6,14 @@ All notable changes to merge-evidence are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- A profile `environment` can no longer set the Git repository selectors,
+  `GIT_CONFIG_*`, the `uv` project variables or `MERGE_EVIDENCE_PYTHON`. Setting
+  one put back what the launcher removes before its own Git checks.
+- A profile with no `sources` key, or a `python_handoff` that is not true or
+  false, is refused with a plain reason.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added

@@ -876,6 +876,11 @@ class ProfileOriginTests(LocalCITests):
                  ({'steps': [['n', '{python}', '{nope}']]}, 'unknown placeholder'),
                  ({'steps': [['n', '{python}', 'a { b']]}, 'unknown placeholder'),
                  ({'sources': ['input.txt', 'missing.lock']}, 'source not found at the head commit: missing.lock'),
+                 ({'python_handoff': 'false'}, 'true or false'),
+                 ({'environment': {'GIT_INDEX_FILE': 'elsewhere'}}, 'may not set GIT_INDEX_FILE'),
+                 ({'environment': {'GIT_DIR': 'elsewhere'}}, 'may not set GIT_DIR'),
+                 ({'environment': {'GIT_CONFIG_COUNT': '1'}}, 'may not set GIT_CONFIG_COUNT'),
+                 ({'environment': {'MERGE_EVIDENCE_PYTHON': '/x'}}, 'may not set MERGE_EVIDENCE_PYTHON'),
                  ({'steps': [['unit/fast', '{python}', '-c', '1']]}, 'step name'),
                  ({'steps': [['lint:js', '{python}', '-c', '1']]}, 'step name')]
         for change, expected in cases:
@@ -898,6 +903,21 @@ class ProfileOriginTests(LocalCITests):
         self.assertEqual(report['status'], 'setup_failed')
         self.assertIn('non-empty list', report['reason'])
         self.assertNotIn('Traceback', result.stderr)
+
+    def test_profile_without_sources_key_is_refused_plainly(self):
+        del self.profile['sources']
+        self.commit_profile()
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'setup_failed')
+        self.assertIn('profile needs "sources"', report['reason'])
+
+    def test_empty_sources_list_and_ordinary_environment_still_pass(self):
+        self.profile['sources'] = []
+        self.profile['environment'] = {'CI': '1', 'GIT_AUTHOR_NAME': 'x'}
+        self.commit_profile()
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertEqual(report['declared_environment_keys'], ['CI', 'GIT_AUTHOR_NAME'])
 
     def test_receipt_hashes_the_manifest_that_was_used(self):
         result, report, _ = self.launch()
@@ -924,6 +944,8 @@ def load_tests(loader, tests, pattern):
                  'test_handoff_without_a_marker_is_refused',
                  'test_malformed_profiles_leave_a_setup_failed_receipt',
                  'test_profile_with_no_steps_key_is_refused_with_a_receipt',
+                 'test_profile_without_sources_key_is_refused_plainly',
+                 'test_empty_sources_list_and_ordinary_environment_still_pass',
                  'test_receipt_hashes_the_manifest_that_was_used'):
         suite.addTest(ProfileOriginTests(name))
     return suite
