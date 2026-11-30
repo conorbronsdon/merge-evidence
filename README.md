@@ -69,7 +69,7 @@ Keep the launcher and its manifest outside the repositories they validate. A cha
 | `sources` | Required. Files that define the checks. The receipt records each one's blob ID at the tested commit |
 | `steps` | Required. Each step is a name followed by a command. The first failure stops the run |
 | `environment` | Variables set for every step |
-| `required_paths` | Paths that must exist first, such as an installed virtual environment |
+| `required_paths` | Paths that must exist first, such as an installed virtual environment. An untracked path here has to be ignored by Git, or the clean-tree check refuses the checkout first |
 | `absent` | Paths that must not exist, such as a handoff note that should never merge |
 | `budget_seconds` | Advisory time budget for the steps. Going over prints a warning and never fails the run |
 | `python_handoff`, `python_identity_marker` | See "Selected Python" below |
@@ -152,6 +152,7 @@ Receipts and logs contain local paths and whatever your checks print. Read them 
 - **A receipt is a record, not a signature.** Anyone who can run the launcher can write a receipt by hand. It makes an honest run easy to verify. It does not stop a dishonest one.
 - **It reports what the steps report.** A step that skips half its tests and exits 0 is recorded as passed. Read the log.
 - **Windows cannot check for leftover child processes.** The receipt says `"descendants": "unavailable"` there.
+- **Detached processes are not seen.** On POSIX the launcher waits for the step's own process group. A step that starts work in a new session (`setsid`, `start_new_session`) can exit 0 while that work is still running, and the receipt will say `"descendants": "none"`.
 - **No batching.** One run covers one head commit.
 
 ## Development
