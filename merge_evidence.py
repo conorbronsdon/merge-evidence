@@ -93,6 +93,13 @@ def expected_origin(profile):
     return origin.lower()
 
 
+def step_names(profile):
+    """Step names for the receipt, tolerant of a profile that has not been checked yet."""
+    steps = profile.get('steps')
+    return [s[0] for s in steps if isinstance(s, list) and s and isinstance(s[0], str)] \
+        if isinstance(steps, list) else []
+
+
 def checked_profile(profile):
     """Refuse a malformed profile with a plain reason before anything runs."""
     steps = profile.get('steps')
@@ -108,6 +115,9 @@ def checked_profile(profile):
             raise ValueError(f'profile "{key}" must be a list of paths')
     if not isinstance(profile.get('branch'), str) or not profile['branch']:
         raise ValueError('profile needs "branch": the default base branch')
+    marker = profile.get('python_identity_marker')
+    if marker is not None and (not isinstance(marker, str) or not marker):
+        raise ValueError('profile "python_identity_marker" must be a non-empty string')
     environment = profile.get('environment', {})
     if not isinstance(environment, dict) or not all(
             isinstance(key, str) and isinstance(value, str) for key, value in environment.items()):
@@ -179,7 +189,7 @@ BARE_PYTHON = {'python', 'python3', 'py', 'python.exe', 'python3.exe', 'py.exe'}
 
 def expand(argv, values, programs):
     if argv and Path(argv[0]).name.lower() in BARE_PYTHON:
-        raise ValueError(f'step launches {argv[0]} from PATH; use {{python}} so --python is honored')
+        raise ValueError(f'step launches {argv[0]} directly; use {{python}} so --python is honored')
     result = []
     for arg in argv:
         key = arg.removeprefix('{').removesuffix('}')
@@ -188,7 +198,11 @@ def expand(argv, values, programs):
                 raise ValueError(f'required runtime missing: {key}')
             result.extend(programs[key])
         else:
-            result.append(arg.format_map(values))
+            try:
+                result.append(arg.format_map(values))
+            except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+                raise ValueError('step argument has an unknown placeholder or an unescaped brace; '
+                                 'use {root}, {output}, {head} or {base}, and {{ }} for a literal brace') from None
     return result
 
 
@@ -335,8 +349,7 @@ def run(args, profiles):
         f'{(started + timedelta(days=7)).date()}. Nothing here is deleted automatically.\n', encoding='utf-8')
     report = {'schema_version': 1, 'repository': args.repo, 'status': 'running',
               'started_at': started.isoformat(), 'steps': [],
-              'not_run': ['whitespace', *[s[0] for s in profiles[args.repo].get('steps', [])
-                                          if isinstance(s, list) and s and isinstance(s[0], str)]],
+              'not_run': ['whitespace', *step_names(profiles[args.repo])],
               'coverage': 'the profile steps only; a step that skips checks internally still reports passed, so read its log',
               'launcher_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
               'launcher_manifest_sha256': hashlib.sha256(args.manifest.read_bytes()).hexdigest()}
@@ -390,8 +403,12 @@ def run(args, profiles):
         for name in profile.get('required_paths', []):
             if not (root / name).exists():
                 raise ValueError(f'explicit dependency setup is missing: {name}')
-        report['source_blobs'] = {name: git(root, env, 'rev-parse', head + ':' + name)
-                                  for name in profile['sources']}
+        report['source_blobs'] = {}
+        for name in profile['sources']:
+            try:
+                report['source_blobs'][name] = git(root, env, 'rev-parse', head + ':' + name)
+            except subprocess.CalledProcessError:
+                raise ValueError(f'source not found at the head commit: {name}') from None
         # The probe executes --python (and any .pth beside it), so it runs only after every
         # checkout check above: root, origin, clean tree, hidden index, ancestry and paths.
         handoff = bool(profile.get('python_handoff'))
@@ -444,6 +461,9 @@ def run(args, profiles):
         # remote URLs. Keep raw diagnostics out of shared summary fields.
         report.update(status='setup_failed', reason=str(error) if isinstance(error, ValueError)
                       else f'{type(error).__name__}: preflight or receipt operation failed')
+    except Exception as error:
+        # Anything unforeseen still ends in a finished receipt, never one left at "running".
+        report.update(status='error', reason=f'{type(error).__name__}: unexpected launcher error')
     finally:
         if root is not None and env is not None and head is not None:
             try:

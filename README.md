@@ -35,7 +35,7 @@ python merge_evidence.py --list
 
 On macOS and Linux the command may be `python3`.
 
-The example profiles point at repositories that do not exist, so edit `merge-evidence.json` before the first real run: set `origin` to your GitHub `owner/name`, and set `steps` to the commands your project already uses. In the checkout you want to validate, add `/.tmp/` to `.gitignore` and commit it, because receipts are written there by default. Then:
+The example profiles point at repositories that do not exist, so edit `merge-evidence.json` before the first real run: set `origin` to your GitHub `owner/name`, `branch` to its default branch, `sources` to files that exist in it, and `steps` to the commands your project already uses. In the checkout you want to validate, add `/.tmp/` to `.gitignore` and commit it, because receipts are written there by default. Then:
 
 ```bash
 python merge_evidence.py --repo web-app --root /path/to/clean/checkout
@@ -105,8 +105,9 @@ Before any step runs, the launcher stops with `setup_failed` when:
 - the base commit is not an ancestor of the head
 - a `required_paths` entry is missing or an `absent` entry exists
 - the Python passed to `--python` is missing or will not start
-- a step's program is `python`, `python3` or `py` by bare name. Only the program is checked; a `python3` typed inside a shell command or passed to `{uv}` is not seen
-- the profile is malformed: no steps, a step that is not a list of strings, or an `environment` value that is not a string
+- a step's program is named `python`, `python3` or `py`, with or without a directory in front. Use `{python}`. Only the program is checked; a `python3` typed inside a shell command or passed to `{uv}` is not seen
+- a `sources` file does not exist at the head commit
+- the profile is malformed: no steps, a step that is not a list of strings, an `environment` value that is not a string, or a step argument with an unknown `{placeholder}`
 
 It never pulls, resets, stashes or cleans. It reads the base ref as it is locally, so fetch first.
 
@@ -168,7 +169,8 @@ Receipts and logs contain local paths and whatever your checks print. Read them 
 ## Limits
 
 - **GitHub remotes only.** The origin check understands `https://github.com/...` and `git@github.com:...` URLs, and ignores case.
-- **Steps inherit your environment.** Only Git's repository selectors, `GIT_CONFIG_*` and two `uv` project variables are removed. Tokens and keys in your shell reach every step, as they would if you ran the command yourself.
+- **Steps inherit your environment, with a few changes.** Git's repository selectors, `GIT_CONFIG_*`, two `uv` project variables and any inherited `MERGE_EVIDENCE_PYTHON` are removed. `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` are set, so on Windows a suite can behave differently here than when you run it by hand. Tokens and keys in your shell reach every step.
+- **Ignored files are invisible.** The clean-tree check uses `git status`, which does not report ignored files. A stale build directory or an ignored `.env` can change a result while the receipt says the tree was clean.
 - **A receipt is a record, not a signature.** Anyone who can run the launcher can write a receipt by hand. It makes an honest run easy to verify. It does not stop a dishonest one.
 - **It reports what the steps report.** A step that skips half its tests and exits 0 is recorded as passed. Read the log.
 - **Windows cannot check for leftover child processes.** The receipt says `"descendants": "unavailable"` there.

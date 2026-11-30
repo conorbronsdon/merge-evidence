@@ -861,13 +861,17 @@ class ProfileOriginTests(LocalCITests):
                  ({'steps': [[]]}, 'list of strings'), ({'steps': [['only-a-name']]}, 'list of strings'),
                  ({'steps': [['n', 7]]}, 'list of strings'),
                  ({'environment': {'CI': 1}}, 'names to strings'),
-                 ({'sources': 'input.txt'}, 'list of paths'), ({'branch': ''}, 'default base branch')]
+                 ({'sources': 'input.txt'}, 'list of paths'), ({'branch': ''}, 'default base branch'),
+                 ({'steps': 7}, 'non-empty list'), ({'steps': True}, 'non-empty list'),
+                 ({'python_identity_marker': 1}, 'non-empty string'),
+                 ({'steps': [['n', '{python}', '{root.x}']]}, 'unknown placeholder'),
+                 ({'steps': [['n', '{python}', '{nope}']]}, 'unknown placeholder'),
+                 ({'steps': [['n', '{python}', 'a { b']]}, 'unknown placeholder'),
+                 ({'sources': ['input.txt', 'missing.lock']}, 'source not found at the head commit: missing.lock')]
         for change, expected in cases:
             with self.subTest(change=change):
                 saved = dict(self.profile)
                 self.profile.update(change)
-                if self.profile.get('steps') is None:
-                    del self.profile['steps']
                 self.commit_profile()
                 result, report, _ = self.launch()
                 self.assertEqual(result.returncode, 1, result.stderr)
@@ -876,6 +880,14 @@ class ProfileOriginTests(LocalCITests):
                 self.assertIn(expected, report['reason'])
                 self.assertEqual(report['steps'], [])
                 self.profile = saved
+
+    def test_profile_with_no_steps_key_is_refused_with_a_receipt(self):
+        del self.profile['steps']
+        self.commit_profile()
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'setup_failed')
+        self.assertIn('non-empty list', report['reason'])
+        self.assertNotIn('Traceback', result.stderr)
 
     def test_receipt_hashes_the_manifest_that_was_used(self):
         result, report, _ = self.launch()
@@ -900,6 +912,7 @@ def load_tests(loader, tests, pattern):
                  'test_explicit_output_does_not_bypass_the_checkout_root_check',
                  'test_handoff_without_a_marker_is_refused',
                  'test_malformed_profiles_leave_a_setup_failed_receipt',
+                 'test_profile_with_no_steps_key_is_refused_with_a_receipt',
                  'test_receipt_hashes_the_manifest_that_was_used'):
         suite.addTest(ProfileOriginTests(name))
     return suite
