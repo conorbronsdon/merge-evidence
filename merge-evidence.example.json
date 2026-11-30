@@ -1,0 +1,37 @@
+{
+  "web-app": {
+    "origin": "example-org/web-app",
+    "branch": "main",
+    "budget_seconds": 180,
+    "sources": [
+      "package.json",
+      "package-lock.json"
+    ],
+    "environment": {
+      "CI": "1"
+    },
+    "steps": [
+      ["build", "{npm}", "run", "build"],
+      ["tests", "{npm}", "test"]
+    ]
+  },
+  "python-lib": {
+    "origin": "example-org/python-lib",
+    "branch": "main",
+    "budget_seconds": 300,
+    "sources": [
+      "pyproject.toml",
+      "scripts/run-checks.sh"
+    ],
+    "required_paths": [
+      ".venv/pyvenv.cfg"
+    ],
+    "absent": [
+      "HANDOFF.md"
+    ],
+    "steps": [
+      ["unit", "{python}", "-m", "unittest", "discover", "-s", "tests"],
+      ["full", "{bash}", "scripts/run-checks.sh", "--output", "{output}/full"]
+    ]
+  }
+}
