@@ -9,6 +9,11 @@
   <a href="https://x.com/ConorBronsdon"><img src="https://img.shields.io/badge/X-@ConorBronsdon-black?style=flat-square" alt="X: @ConorBronsdon"></a>
 </p>
 
+<p align="center">
+  <img src="docs/demo.gif" width="820"
+       alt="Terminal demo: merge-evidence runs a repository's checks on a clean checkout, reports passed, and the receipt shows the head commit and inputs_changed false. After one uncommitted edit, the same command reports setup_failed because the checkout must be clean." />
+</p>
+
 A single-file Python launcher for local CI. You describe each repository's checks once in a manifest. `merge-evidence` refuses a checkout it cannot vouch for, runs the checks, and writes a `receipt.json` bound to the commit it tested. Standard library only.
 
 ## The problem
@@ -36,6 +41,12 @@ RUN web-app: whitespace
 RUN web-app: build
 RUN web-app: tests
 web-app: passed; receipt=/path/to/clean/checkout/.tmp/merge-evidence/20260120T101500Z-6bd49f87/receipt.json
+```
+
+A refused or failed run says why on that last line:
+
+```
+web-app: setup_failed (checkout must be clean, including untracked files); receipt=...
 ```
 
 Exit code 0 means every step passed and the checkout did not change. Anything else is 1, or 130 when interrupted.
@@ -162,6 +173,8 @@ python -m unittest discover -s tests
 ```
 
 The tests build real Git repositories in a temp directory and run real child processes, so they take a minute or two. Four are POSIX-only and skip on Windows.
+
+The demo GIF is recorded from `demo.tape` with [vhs](https://github.com/charmbracelet/vhs). `demo/setup.sh` builds the checkout and manifest it uses.
 
 ---
 

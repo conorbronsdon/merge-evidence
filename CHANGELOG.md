@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to merge-evidence are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and the project uses
+[semantic versioning](https://semver.org/).
+
+## Unreleased
+
+## [0.1.0] - 2026-11-30
+
+### Added
+
+- Run a profile's steps against one checkout and write `receipt.json` with the
+  head and base commits, each command, each log's SHA-256 and the state of the
+  checkout afterwards.
+- Refusals before any step runs: wrong origin, dirty tree, hidden index
+  entries, a base that is not an ancestor, missing required paths, blocked
+  paths, and a selected Python that is missing or will not start.
+- `invalidated` status when the checkout changes during the run.
+- `--python` selection, with an optional handoff variable for shell
+  entrypoints that look up Python themselves.
+- Advisory `budget_seconds` per profile.
+- `--manifest`, `--list`, `--base`, `--output` and `--timeout`.

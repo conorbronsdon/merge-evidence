@@ -755,6 +755,17 @@ class ManifestTests(unittest.TestCase):
         self.assertIn('manifest not found: absent.json', result.stderr)
         self.assertNotIn('Traceback', result.stderr)
 
+    def test_help_works_before_any_manifest_exists(self):
+        result = self.run_main('--manifest', str(self.base / 'absent.json'), '--help')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('--root', result.stdout)
+        self.assertNotIn('manifest not found', result.stderr)
+
+    def test_version_works_before_any_manifest_exists(self):
+        result = self.run_main('--manifest', str(self.base / 'absent.json'), '--version')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'merge-evidence ' + self.module.__version__)
+
     def test_malformed_manifests_are_refused(self):
         for content in ('not json', '[]', '{}', '{"widget": []}'):
             with self.subTest(content=content):
@@ -782,6 +793,18 @@ class ProfileOriginTests(LocalCITests):
         self.assertIn('owner/name', report['reason'])
         self.assertEqual(report['steps'], [])
 
+    def test_final_line_names_the_refusal_reason(self):
+        (self.root / 'input.txt').write_text('edited\n')
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'setup_failed')
+        self.assertIn('widget: setup_failed (checkout must be clean, including untracked files); receipt=',
+                      result.stdout)
+
+    def test_passing_final_line_has_no_reason(self):
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'passed')
+        self.assertIn('widget: passed; receipt=', result.stdout)
+
     def test_receipt_hashes_the_manifest_that_was_used(self):
         result, report, _ = self.launch()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -791,11 +814,13 @@ class ProfileOriginTests(LocalCITests):
 
 
 def load_tests(loader, tests, pattern):
-    # ProfileOriginTests reuses the fixture; run only its own two tests there.
+    # ProfileOriginTests reuses the fixture; run only its own tests there.
     suite = unittest.TestSuite()
     for case in (LocalCITests, SimulatedWindowsRuntimeTests, ManifestTests):
         suite.addTests(loader.loadTestsFromTestCase(case))
     for name in ('test_profile_without_origin_is_setup_failed',
+                 'test_final_line_names_the_refusal_reason',
+                 'test_passing_final_line_has_no_reason',
                  'test_receipt_hashes_the_manifest_that_was_used'):
         suite.addTest(ProfileOriginTests(name))
     return suite

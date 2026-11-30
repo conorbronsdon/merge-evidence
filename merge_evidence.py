@@ -30,6 +30,8 @@ import time
 import uuid
 from urllib.parse import urlparse
 
+__version__ = '0.1.0'
+
 # The manifest is read from beside this file unless --manifest names another.
 # It lives with the launcher, outside the checkout under test, so a change
 # under review cannot rewrite its own gate.
@@ -439,7 +441,9 @@ def run(args, profiles):
         slow = ', '.join(f"{s['name']} {s['seconds']:.0f}s" for s in report['budget']['slowest'])
         print(f'BUDGET WARNING {args.repo}: {report["budget"]["step_seconds"]:.0f}s of checks against a '
               f'{report["budget"]["budget_seconds"]}s budget (slowest: {slow}). Advisory only.', flush=True)
-    print(f'{args.repo}: {report["status"]}; receipt={receipt}', flush=True)
+    # Reasons are fixed text written by this file, never raw Git or child output.
+    detail = f' ({report["reason"]})' if report.get('reason') else ''
+    print(f'{args.repo}: {report["status"]}{detail}; receipt={receipt}', flush=True)
     return 0 if report['status'] == 'passed' else 130 if report['status'] == 'interrupted' else 1
 
 
@@ -447,16 +451,20 @@ def main(argv=None):
     locate = argparse.ArgumentParser(add_help=False)
     locate.add_argument('--manifest', type=Path, default=DEFAULT_MANIFEST)
     manifest = locate.parse_known_args(argv)[0].manifest.resolve()
+    wants_help = any(arg in ('-h', '--help', '--version') for arg in (sys.argv[1:] if argv is None else argv))
     try:
         profiles = load_profiles(manifest)
     except ValueError as error:
-        print(f'merge-evidence: {error}', file=sys.stderr)
-        return 1
+        if not wants_help:
+            print(f'merge-evidence: {error}', file=sys.stderr)
+            return 1
+        profiles = {}  # --help and --version must work before a manifest exists
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--manifest', type=Path, default=DEFAULT_MANIFEST,
                         help='profiles file; default merge-evidence.json beside this script')
+    parser.add_argument('--version', action='version', version=f'merge-evidence {__version__}')
     parser.add_argument('--list', action='store_true', help='show supported profiles without running checks')
-    parser.add_argument('--repo', choices=sorted(profiles), help='profile name')
+    parser.add_argument('--repo', choices=sorted(profiles) or None, help='profile name from the manifest')
     parser.add_argument('--root', type=Path, help='clean checkout to validate; never pulled or reset')
     parser.add_argument('--base', help='fetched base ref; defaults to origin/<profile branch>')
     parser.add_argument('--python', default=sys.executable, help='absolute path of the Python the checks must use')
