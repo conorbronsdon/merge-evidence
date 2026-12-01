@@ -172,8 +172,8 @@ Receipts and logs contain local paths and whatever your checks print. Read them 
 ## Limits
 
 - **GitHub remotes only.** The origin check understands `https://github.com/...` and `git@github.com:...` URLs, and ignores case.
-- **The profile's `environment` reaches the steps only.** The launcher's own Git checks run with your environment minus the Git selectors, and never see the profile's values, so a profile cannot point them at another config through `HOME` or `XDG_CONFIG_HOME`.
-- **Steps inherit your environment, with a few changes.** Git's repository selectors, `GIT_CONFIG_*`, two `uv` project variables and any inherited `MERGE_EVIDENCE_PYTHON` are removed. `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` are set, so on Windows a suite can behave differently here than when you run it by hand. Tokens and keys in your shell reach every step.
+- **The profile's `environment` reaches the steps only.** The launcher's own Git checks, the `whitespace` step included, run with your environment after the removals below, and never see the profile's values, so a profile cannot point them at another config through `HOME` or `XDG_CONFIG_HOME`.
+- **Steps inherit your environment, with a few changes.** Git's repository selectors, `GIT_CONFIG_*`, and two `uv` project variables are removed, and the profile's steps do not see an inherited `MERGE_EVIDENCE_PYTHON`. `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` are set, so on Windows a suite can behave differently here than when you run it by hand. Tokens and keys in your shell reach every step.
 - **A step can hide its own changes.** Steps run as you, inside the checkout. A step that adds a pattern to `.git/info/exclude` and then writes a matching file leaves a tree the after-check reads as clean.
 - **Ignored files are invisible.** The clean-tree check uses `git status`, which does not report ignored files. A stale build directory or an ignored `.env` can change a result while the receipt says the tree was clean.
 - **A receipt is a record, not a signature.** Anyone who can run the launcher can write a receipt by hand. It makes an honest run easy to verify. It does not stop a dishonest one.

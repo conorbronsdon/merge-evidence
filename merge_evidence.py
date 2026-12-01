@@ -123,6 +123,8 @@ def checked_profile(profile):
         # The name becomes a log file name.
         if not all(ch.isalnum() or ch in '._-' for ch in step[0]):
             raise ValueError('a step name may use only letters, digits, ".", "_" and "-"')
+        if step[0].lower() == 'whitespace':
+            raise ValueError('a step may not be named "whitespace": the launcher adds its own step by that name')
     if 'sources' not in profile:
         raise ValueError('profile needs "sources": the files that define its checks (may be empty)')
     for key in ('sources', 'absent', 'required_paths'):
@@ -472,7 +474,7 @@ def run(args, profiles):
             print(f'RUN {args.repo}: {name}', flush=True)
             # The whitespace step is the launcher's own Git call, so it gets
             # git_env like the rest. Only the profile's steps see the profile.
-            step_env = git_env if name == 'whitespace' and index == 0 else env
+            step_env = git_env if index == 0 else env
             step = run_step(command, root, step_env, output / f'{index:02}-{name}.log', args.timeout)
             report['steps'][-1].update(step)
             if handoff and (output / f'{index:02}-{name}.log').is_file():

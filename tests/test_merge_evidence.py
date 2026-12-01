@@ -888,7 +888,8 @@ class ProfileOriginTests(LocalCITests):
                  ({'environment': {'git_config_count': '0'}}, 'may not set git_config_count'),
                  ({'environment': {'merge_evidence_python': '/x'}}, 'may not set merge_evidence_python'),
                  ({'steps': [['unit/fast', '{python}', '-c', '1']]}, 'step name'),
-                 ({'steps': [['lint:js', '{python}', '-c', '1']]}, 'step name')]
+                 ({'steps': [['lint:js', '{python}', '-c', '1']]}, 'step name'),
+                 ({'steps': [['Whitespace', '{python}', '-c', '1']]}, 'may not be named "whitespace"')]
         for change, expected in cases:
             with self.subTest(change=change):
                 saved = dict(self.profile)
