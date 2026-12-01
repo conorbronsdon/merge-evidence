@@ -12,6 +12,11 @@ All notable changes to merge-evidence are documented here. The format follows
   `GIT_CONFIG_*`, the `uv` project variables or `MERGE_EVIDENCE_PYTHON`. Setting
   one put back what the launcher removes before its own Git checks. The check
   ignores letter case, because Windows environment names do.
+- The launcher's own Git checks no longer see the profile `environment` at all.
+  A profile that set `HOME` or `XDG_CONFIG_HOME` could point them at a Git
+  config inside the checkout and hide untracked files from the clean-tree check.
+- A tracked path that is not valid UTF-8 no longer leaves the receipt at
+  `running`.
 - A profile with no `sources` key, or a `python_handoff` that is not true or
   false, is refused with a plain reason.
 

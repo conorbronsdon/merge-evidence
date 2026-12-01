@@ -79,8 +79,10 @@ def reserved_environment_names(env):
 
 
 def git(root, env, *args):
-    return subprocess.check_output([GIT, '-C', str(root), *args], env=env,
-                                   text=True, encoding='utf-8', stderr=subprocess.PIPE).strip()
+    # surrogateescape: a tracked path need not be valid UTF-8, and a decode
+    # error here would abort the after-state check and strand the receipt.
+    return subprocess.check_output([GIT, '-C', str(root), *args], env=env, text=True, encoding='utf-8',
+                                   errors='surrogateescape', stderr=subprocess.PIPE).strip()
 
 
 def repository_identity(remote):
@@ -371,7 +373,7 @@ def run(args, profiles):
               'launcher_manifest_sha256': hashlib.sha256(args.manifest.read_bytes()).hexdigest()}
     receipt = output / 'receipt.json'
     save(receipt, report)
-    root = env = head = budget = None
+    root = env = git_env = head = budget = None
     handoff = False
     try:
         profile = checked_profile(profiles[args.repo])
@@ -379,8 +381,14 @@ def run(args, profiles):
         if budget_problem:
             report['budget'] = {'invalid': budget_problem}
         root = args.root.resolve(strict=True)
-        env = clean_environment()
-        reserved = reserved_environment_names(env)
+        # Two environments. git_env is the scrubbed caller environment and is the
+        # only one the launcher's own Git calls ever see. env adds the profile's
+        # variables and the PATH edits, and goes to the probe and the steps. A
+        # profile that sets HOME or XDG_CONFIG_HOME could otherwise point the
+        # launcher's Git at a config file the commit under test controls.
+        git_env = clean_environment()
+        env = dict(git_env)
+        reserved = reserved_environment_names(git_env)
         for name in profile.get('environment', {}):
             if name.upper() in reserved or name.upper().startswith('GIT_CONFIG_'):
                 raise ValueError(f'profile "environment" may not set {name}: the launcher controls it')
@@ -401,22 +409,22 @@ def run(args, profiles):
         env['PATH'] = str(Path(python).parent) + os.pathsep + env.get('PATH', '')
         # Never let a caller's stale handoff reach a profile that did not opt in.
         env.pop(PYTHON_HANDOFF, None)
-        if Path(git(root, env, 'rev-parse', '--show-toplevel')).resolve() != root:
+        if Path(git(root, git_env, 'rev-parse', '--show-toplevel')).resolve() != root:
             raise ValueError('root must name the checkout root')
-        if repository_identity(git(root, env, 'remote', 'get-url', 'origin')) != expected_origin(profile):
+        if repository_identity(git(root, git_env, 'remote', 'get-url', 'origin')) != expected_origin(profile):
             raise ValueError('origin does not match the selected repository')
-        head = git(root, env, 'rev-parse', '--verify', 'HEAD^{commit}')
+        head = git(root, git_env, 'rev-parse', '--verify', 'HEAD^{commit}')
         base_ref = args.base or 'origin/' + profile['branch']
-        base = git(root, env, 'rev-parse', '--verify', '--end-of-options', base_ref + '^{commit}')
+        base = git(root, git_env, 'rev-parse', '--verify', '--end-of-options', base_ref + '^{commit}')
         report.update(head=head, base=base, base_ref=base_ref, root=str(root),
                       base_freshness='local ref snapshot; caller must fetch before running')
-        if git(root, env, 'status', '--porcelain=v1', '--untracked-files=all'):
+        if git(root, git_env, 'status', '--porcelain=v1', '--untracked-files=all'):
             raise ValueError('checkout must be clean, including untracked files')
-        report['hidden_index_before'] = hidden_index_paths(root, env)
+        report['hidden_index_before'] = hidden_index_paths(root, git_env)
         if report['hidden_index_before']:
             raise ValueError('checkout has assume-unchanged or skip-worktree entries')
         subprocess.run([GIT, '-C', str(root), 'merge-base', '--is-ancestor', base, head],
-                       env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                       env=git_env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         for name in profile.get('absent', []):
             if (root / name).exists():
                 raise ValueError(f'merge-blocking file present: {name}')
@@ -426,7 +434,7 @@ def run(args, profiles):
         report['source_blobs'] = {}
         for name in profile['sources']:
             try:
-                report['source_blobs'][name] = git(root, env, 'rev-parse', head + ':' + name)
+                report['source_blobs'][name] = git(root, git_env, 'rev-parse', head + ':' + name)
             except subprocess.CalledProcessError:
                 raise ValueError(f'source not found at the head commit: {name}') from None
         # The probe executes --python (and any .pth beside it), so it runs only after every
@@ -491,16 +499,17 @@ def run(args, profiles):
         # Anything unforeseen still ends in a finished receipt, never one left at "running".
         report.update(status='error', reason=f'{type(error).__name__}: unexpected launcher error')
     finally:
-        if root is not None and env is not None and head is not None:
+        if root is not None and git_env is not None and head is not None:
             try:
-                report['head_after'] = git(root, env, 'rev-parse', 'HEAD')
-                report['status_after'] = git(root, env, 'status', '--porcelain=v1', '--untracked-files=all')
-                report['hidden_index_after'] = hidden_index_paths(root, env)
+                report['head_after'] = git(root, git_env, 'rev-parse', 'HEAD')
+                report['status_after'] = git(root, git_env, 'status', '--porcelain=v1', '--untracked-files=all')
+                report['hidden_index_after'] = hidden_index_paths(root, git_env)
                 report['inputs_changed'] = bool(report['head_after'] != head or
                     report['status_after'] or report['hidden_index_after'])
                 if report['inputs_changed'] and report['status'] == 'passed':
                     report.update(status='invalidated', reason='checkout changed during checks; nothing was reverted')
-            except (OSError, subprocess.SubprocessError):
+            except Exception:
+                # Whatever went wrong, the receipt must still be finished below.
                 report['after_state'] = 'unavailable'
                 if report['status'] == 'passed':
                     report.update(status='invalidated', reason='after-state verification failed')

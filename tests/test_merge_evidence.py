@@ -925,6 +925,65 @@ class ProfileOriginTests(LocalCITests):
         self.assertEqual(report['status'], 'passed', report)
         self.assertEqual(report['declared_environment_keys'], ['CI', 'GIT_AUTHOR_NAME', 'git_committer_name'])
 
+    def hostile_config(self, where):
+        """A Git config that hides stray.txt from `git status`, plus that untracked file."""
+        where.mkdir(parents=True, exist_ok=True)
+        ignore = self.base / 'hide-everything'
+        ignore.write_text('stray.txt\n')
+        (self.root / 'stray.txt').write_text('untracked\n')
+        return '[core]\n\texcludesFile = ' + ignore.as_posix() + '\n'
+
+    def test_profile_home_cannot_reconfigure_the_clean_tree_check(self):
+        elsewhere = self.base / 'elsewhere home'
+        (elsewhere / '.gitconfig').parent.mkdir(parents=True, exist_ok=True)
+        (elsewhere / '.gitconfig').write_text(self.hostile_config(elsewhere))
+        self.profile['environment'] = {'HOME': str(elsewhere), 'USERPROFILE': str(elsewhere)}
+        (self.root / 'tools/merge-evidence.json').write_text(json.dumps({'widget': self.profile}))
+        self.git('add', 'tools/merge-evidence.json')
+        self.git('commit', '-qm', 'profile with a different HOME')
+        self.git('update-ref', 'refs/remotes/origin/main', self.git('rev-parse', 'HEAD'))
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'setup_failed', report)
+        self.assertEqual(report['reason'], 'checkout must be clean, including untracked files')
+        self.assertEqual(report['steps'], [])
+
+    def test_profile_xdg_config_home_cannot_reconfigure_the_clean_tree_check(self):
+        elsewhere = self.base / 'elsewhere xdg'
+        (elsewhere / 'git').mkdir(parents=True)
+        (elsewhere / 'git/config').write_text(self.hostile_config(elsewhere))
+        self.profile['environment'] = {'XDG_CONFIG_HOME': str(elsewhere)}
+        (self.root / 'tools/merge-evidence.json').write_text(json.dumps({'widget': self.profile}))
+        self.git('add', 'tools/merge-evidence.json')
+        self.git('commit', '-qm', 'profile with a different XDG_CONFIG_HOME')
+        self.git('update-ref', 'refs/remotes/origin/main', self.git('rev-parse', 'HEAD'))
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'setup_failed', report)
+        self.assertEqual(report['reason'], 'checkout must be clean, including untracked files')
+
+    def test_profile_environment_still_reaches_the_steps(self):
+        elsewhere = self.base / 'step home'
+        elsewhere.mkdir()
+        self.profile['environment'] = {'HOME': str(elsewhere), 'WIDGET_FLAG': 'on'}
+        self.profile['steps'] = [['show', '{python}', '-c',
+                                  "import os; print('HOME=' + os.environ['HOME']); print('FLAG=' + os.environ['WIDGET_FLAG'])"]]
+        self.commit_profile()
+        result, report, output = self.launch()
+        self.assertEqual(report['status'], 'passed', report)
+        log = (output / report['steps'][-1]['log']).read_text()
+        self.assertIn('HOME=' + str(elsewhere), log)
+        self.assertIn('FLAG=on', log)
+
+    @unittest.skipIf(os.name == 'nt', 'needs a file name that is not valid UTF-8')
+    def test_tracked_path_that_is_not_utf8_still_finishes_the_receipt(self):
+        raw = os.fsencode(str(self.root)) + b'/caf\xe9.txt'
+        with open(raw, 'wb') as handle:
+            handle.write(b'x\n')
+        self.commit_profile()
+        result, report, _ = self.launch()
+        self.assertIn('finished_at', report)
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertFalse(report['inputs_changed'])
+
     def test_receipt_hashes_the_manifest_that_was_used(self):
         result, report, _ = self.launch()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -951,6 +1010,10 @@ def load_tests(loader, tests, pattern):
                  'test_malformed_profiles_leave_a_setup_failed_receipt',
                  'test_profile_with_no_steps_key_is_refused_with_a_receipt',
                  'test_profile_without_sources_key_is_refused_plainly',
+                 'test_profile_home_cannot_reconfigure_the_clean_tree_check',
+                 'test_profile_xdg_config_home_cannot_reconfigure_the_clean_tree_check',
+                 'test_profile_environment_still_reaches_the_steps',
+                 'test_tracked_path_that_is_not_utf8_still_finishes_the_receipt',
                  'test_empty_sources_list_and_ordinary_environment_still_pass',
                  'test_receipt_hashes_the_manifest_that_was_used'):
         suite.addTest(ProfileOriginTests(name))
