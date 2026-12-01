@@ -881,8 +881,15 @@ class ProfileOriginTests(LocalCITests):
                  ({'environment': {'GIT_DIR': 'elsewhere'}}, 'may not set GIT_DIR'),
                  ({'environment': {'GIT_CONFIG_COUNT': '1'}}, 'may not set GIT_CONFIG_COUNT'),
                  ({'environment': {'MERGE_EVIDENCE_PYTHON': '/x'}}, 'may not set MERGE_EVIDENCE_PYTHON'),
+                 # Windows environment names are case-insensitive: Git honors git_dir as GIT_DIR.
+                 ({'environment': {'git_index_file': 'elsewhere'}}, 'may not set git_index_file'),
+                 ({'environment': {'git_dir': 'elsewhere'}}, 'may not set git_dir'),
+                 ({'environment': {'Git_Config_Global': 'elsewhere'}}, 'may not set Git_Config_Global'),
+                 ({'environment': {'git_config_count': '0'}}, 'may not set git_config_count'),
+                 ({'environment': {'merge_evidence_python': '/x'}}, 'may not set merge_evidence_python'),
                  ({'steps': [['unit/fast', '{python}', '-c', '1']]}, 'step name'),
-                 ({'steps': [['lint:js', '{python}', '-c', '1']]}, 'step name')]
+                 ({'steps': [['lint:js', '{python}', '-c', '1']]}, 'step name'),
+                 ({'steps': [['Whitespace', '{python}', '-c', '1']]}, 'may not be named "whitespace"')]
         for change, expected in cases:
             with self.subTest(change=change):
                 saved = dict(self.profile)
@@ -913,11 +920,85 @@ class ProfileOriginTests(LocalCITests):
 
     def test_empty_sources_list_and_ordinary_environment_still_pass(self):
         self.profile['sources'] = []
-        self.profile['environment'] = {'CI': '1', 'GIT_AUTHOR_NAME': 'x'}
+        self.profile['environment'] = {'CI': '1', 'GIT_AUTHOR_NAME': 'x', 'git_committer_name': 'y'}
         self.commit_profile()
         result, report, _ = self.launch()
         self.assertEqual(report['status'], 'passed', report)
-        self.assertEqual(report['declared_environment_keys'], ['CI', 'GIT_AUTHOR_NAME'])
+        self.assertEqual(report['declared_environment_keys'], ['CI', 'GIT_AUTHOR_NAME', 'git_committer_name'])
+
+    def hostile_config(self, where):
+        """A Git config that hides stray.txt from `git status`, plus that untracked file."""
+        where.mkdir(parents=True, exist_ok=True)
+        ignore = self.base / 'hide-everything'
+        ignore.write_text('stray.txt\n')
+        (self.root / 'stray.txt').write_text('untracked\n')
+        return '[core]\n\texcludesFile = ' + ignore.as_posix() + '\n'
+
+    def test_profile_home_cannot_reconfigure_the_clean_tree_check(self):
+        elsewhere = self.base / 'elsewhere home'
+        (elsewhere / '.gitconfig').parent.mkdir(parents=True, exist_ok=True)
+        (elsewhere / '.gitconfig').write_text(self.hostile_config(elsewhere))
+        self.profile['environment'] = {'HOME': str(elsewhere), 'USERPROFILE': str(elsewhere)}
+        (self.root / 'tools/merge-evidence.json').write_text(json.dumps({'widget': self.profile}))
+        self.git('add', 'tools/merge-evidence.json')
+        self.git('commit', '-qm', 'profile with a different HOME')
+        self.git('update-ref', 'refs/remotes/origin/main', self.git('rev-parse', 'HEAD'))
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'setup_failed', report)
+        self.assertEqual(report['reason'], 'checkout must be clean, including untracked files')
+        self.assertEqual(report['steps'], [])
+
+    def test_profile_xdg_config_home_cannot_reconfigure_the_clean_tree_check(self):
+        elsewhere = self.base / 'elsewhere xdg'
+        (elsewhere / 'git').mkdir(parents=True)
+        (elsewhere / 'git/config').write_text(self.hostile_config(elsewhere))
+        self.profile['environment'] = {'XDG_CONFIG_HOME': str(elsewhere)}
+        (self.root / 'tools/merge-evidence.json').write_text(json.dumps({'widget': self.profile}))
+        self.git('add', 'tools/merge-evidence.json')
+        self.git('commit', '-qm', 'profile with a different XDG_CONFIG_HOME')
+        self.git('update-ref', 'refs/remotes/origin/main', self.git('rev-parse', 'HEAD'))
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'setup_failed', report)
+        self.assertEqual(report['reason'], 'checkout must be clean, including untracked files')
+
+    def test_profile_xdg_config_home_cannot_switch_off_the_whitespace_step(self):
+        elsewhere = self.base / 'elsewhere whitespace'
+        (elsewhere / 'git').mkdir(parents=True)
+        (elsewhere / 'git/config').write_text(
+            '[core]\n\twhitespace = -blank-at-eol,-blank-at-eof,-space-before-tab\n')
+        self.profile['environment'] = {'XDG_CONFIG_HOME': str(elsewhere)}
+        self.commit_profile()
+        (self.root / 'trailing.txt').write_text('trailing spaces   \n')
+        self.git('add', 'trailing.txt')
+        self.git('commit', '-qm', 'trailing whitespace after the base')
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'failed', report)
+        self.assertEqual(report['steps'][0]['name'], 'whitespace')
+        self.assertEqual(report['steps'][0]['status'], 'failed')
+
+    def test_profile_environment_still_reaches_the_steps(self):
+        elsewhere = self.base / 'step home'
+        elsewhere.mkdir()
+        self.profile['environment'] = {'HOME': str(elsewhere), 'WIDGET_FLAG': 'on'}
+        self.profile['steps'] = [['show', '{python}', '-c',
+                                  "import os; print('HOME=' + os.environ['HOME']); print('FLAG=' + os.environ['WIDGET_FLAG'])"]]
+        self.commit_profile()
+        result, report, output = self.launch()
+        self.assertEqual(report['status'], 'passed', report)
+        log = (output / report['steps'][-1]['log']).read_text()
+        self.assertIn('HOME=' + str(elsewhere), log)
+        self.assertIn('FLAG=on', log)
+
+    @unittest.skipIf(os.name == 'nt', 'needs a file name that is not valid UTF-8')
+    def test_tracked_path_that_is_not_utf8_still_finishes_the_receipt(self):
+        raw = os.fsencode(str(self.root)) + b'/caf\xe9.txt'
+        with open(raw, 'wb') as handle:
+            handle.write(b'x\n')
+        self.commit_profile()
+        result, report, _ = self.launch()
+        self.assertIn('finished_at', report)
+        self.assertEqual(report['status'], 'passed', report)
+        self.assertFalse(report['inputs_changed'])
 
     def test_receipt_hashes_the_manifest_that_was_used(self):
         result, report, _ = self.launch()
@@ -945,6 +1026,11 @@ def load_tests(loader, tests, pattern):
                  'test_malformed_profiles_leave_a_setup_failed_receipt',
                  'test_profile_with_no_steps_key_is_refused_with_a_receipt',
                  'test_profile_without_sources_key_is_refused_plainly',
+                 'test_profile_home_cannot_reconfigure_the_clean_tree_check',
+                 'test_profile_xdg_config_home_cannot_reconfigure_the_clean_tree_check',
+                 'test_profile_environment_still_reaches_the_steps',
+                 'test_profile_xdg_config_home_cannot_switch_off_the_whitespace_step',
+                 'test_tracked_path_that_is_not_utf8_still_finishes_the_receipt',
                  'test_empty_sources_list_and_ordinary_environment_still_pass',
                  'test_receipt_hashes_the_manifest_that_was_used'):
         suite.addTest(ProfileOriginTests(name))

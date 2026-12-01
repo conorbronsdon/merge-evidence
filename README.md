@@ -89,7 +89,7 @@ Keep the launcher and its manifest outside the repositories they validate. A cha
 | `branch` | Required. The default base is `origin/<branch>`; override with `--base` |
 | `sources` | Required; the list may be empty. Files that define the checks. The receipt records each one's blob ID at the tested commit |
 | `steps` | Required. Each step is a name followed by a command. The first failure stops the run |
-| `environment` | Variables set for every step. It may not set the Git repository selectors (`GIT_DIR`, `GIT_INDEX_FILE` and the rest), `GIT_CONFIG_*`, the two `uv` project variables or `MERGE_EVIDENCE_PYTHON`. The launcher puts the selected Python's directory at the front of `PATH` after applying it |
+| `environment` | Variables set for every step. It may not set the Git repository selectors (`GIT_DIR`, `GIT_INDEX_FILE` and the rest), `GIT_CONFIG_*`, the two `uv` project variables or `MERGE_EVIDENCE_PYTHON`, in any letter case. The launcher puts the selected Python's directory at the front of `PATH` after applying it |
 | `required_paths` | Paths that must exist first, such as an installed virtual environment. An untracked path here has to be ignored by Git, or the clean-tree check refuses the checkout first |
 | `absent` | Paths that must not exist, such as a handoff note that should never merge |
 | `budget_seconds` | Advisory time budget for the steps. Going over prints a warning and never fails the run |
@@ -172,7 +172,9 @@ Receipts and logs contain local paths and whatever your checks print. Read them 
 ## Limits
 
 - **GitHub remotes only.** The origin check understands `https://github.com/...` and `git@github.com:...` URLs, and ignores case.
-- **Steps inherit your environment, with a few changes.** Git's repository selectors, `GIT_CONFIG_*`, two `uv` project variables and any inherited `MERGE_EVIDENCE_PYTHON` are removed. `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` are set, so on Windows a suite can behave differently here than when you run it by hand. Tokens and keys in your shell reach every step.
+- **The profile's `environment` reaches the steps only.** The launcher's own Git checks, the `whitespace` step included, run with your environment after the removals below, and never see the profile's values, so a profile cannot point them at another config through `HOME` or `XDG_CONFIG_HOME`.
+- **Steps inherit your environment, with a few changes.** Git's repository selectors, `GIT_CONFIG_*`, and two `uv` project variables are removed, and the profile's steps do not see an inherited `MERGE_EVIDENCE_PYTHON`. `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8` are set, so on Windows a suite can behave differently here than when you run it by hand. Tokens and keys in your shell reach every step.
+- **A step can hide its own changes.** Steps run as you, inside the checkout. A step that adds a pattern to `.git/info/exclude` and then writes a matching file leaves a tree the after-check reads as clean.
 - **Ignored files are invisible.** The clean-tree check uses `git status`, which does not report ignored files. A stale build directory or an ignored `.env` can change a result while the receipt says the tree was clean.
 - **A receipt is a record, not a signature.** Anyone who can run the launcher can write a receipt by hand. It makes an honest run easy to verify. It does not stop a dishonest one.
 - **It reports what the steps report.** A step that skips half its tests and exits 0 is recorded as passed. Read the log.
