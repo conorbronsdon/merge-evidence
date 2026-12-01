@@ -470,7 +470,10 @@ def run(args, profiles):
                                     'log': f'{index:02}-{name}.log', 'status': 'starting'})
             save(receipt, report)
             print(f'RUN {args.repo}: {name}', flush=True)
-            step = run_step(command, root, env, output / f'{index:02}-{name}.log', args.timeout)
+            # The whitespace step is the launcher's own Git call, so it gets
+            # git_env like the rest. Only the profile's steps see the profile.
+            step_env = git_env if name == 'whitespace' and index == 0 else env
+            step = run_step(command, root, step_env, output / f'{index:02}-{name}.log', args.timeout)
             report['steps'][-1].update(step)
             if handoff and (output / f'{index:02}-{name}.log').is_file():
                 report['python']['observed'] += observed_identities(
@@ -509,7 +512,8 @@ def run(args, profiles):
                 if report['inputs_changed'] and report['status'] == 'passed':
                     report.update(status='invalidated', reason='checkout changed during checks; nothing was reverted')
             except Exception:
-                # Whatever went wrong, the receipt must still be finished below.
+                # An error here must not stop the receipt being finished below.
+                # (An interrupt still can: the exit is non-zero either way.)
                 report['after_state'] = 'unavailable'
                 if report['status'] == 'passed':
                     report.update(status='invalidated', reason='after-state verification failed')

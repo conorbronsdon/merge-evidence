@@ -960,6 +960,21 @@ class ProfileOriginTests(LocalCITests):
         self.assertEqual(report['status'], 'setup_failed', report)
         self.assertEqual(report['reason'], 'checkout must be clean, including untracked files')
 
+    def test_profile_xdg_config_home_cannot_switch_off_the_whitespace_step(self):
+        elsewhere = self.base / 'elsewhere whitespace'
+        (elsewhere / 'git').mkdir(parents=True)
+        (elsewhere / 'git/config').write_text(
+            '[core]\n\twhitespace = -blank-at-eol,-blank-at-eof,-space-before-tab\n')
+        self.profile['environment'] = {'XDG_CONFIG_HOME': str(elsewhere)}
+        self.commit_profile()
+        (self.root / 'trailing.txt').write_text('trailing spaces   \n')
+        self.git('add', 'trailing.txt')
+        self.git('commit', '-qm', 'trailing whitespace after the base')
+        result, report, _ = self.launch()
+        self.assertEqual(report['status'], 'failed', report)
+        self.assertEqual(report['steps'][0]['name'], 'whitespace')
+        self.assertEqual(report['steps'][0]['status'], 'failed')
+
     def test_profile_environment_still_reaches_the_steps(self):
         elsewhere = self.base / 'step home'
         elsewhere.mkdir()
@@ -1013,6 +1028,7 @@ def load_tests(loader, tests, pattern):
                  'test_profile_home_cannot_reconfigure_the_clean_tree_check',
                  'test_profile_xdg_config_home_cannot_reconfigure_the_clean_tree_check',
                  'test_profile_environment_still_reaches_the_steps',
+                 'test_profile_xdg_config_home_cannot_switch_off_the_whitespace_step',
                  'test_tracked_path_that_is_not_utf8_still_finishes_the_receipt',
                  'test_empty_sources_list_and_ordinary_environment_still_pass',
                  'test_receipt_hashes_the_manifest_that_was_used'):
