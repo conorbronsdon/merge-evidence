@@ -339,6 +339,33 @@ runpy.run_path(sys.argv[0],run_name='__main__')
         self.assertEqual(report['head'], self.head)
         self.assertFalse((unrelated / 'input.txt').exists())
 
+    def test_inherited_git_config_and_uv_project_variables_never_reach_a_step(self):
+        # `git rev-parse --local-env-vars` does not list these GIT_CONFIG_* names,
+        # so only the launcher's own prefix scrub removes them.
+        inherited = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
+                     'GIT_CONFIG_SYSTEM': os.devnull, 'GIT_CONFIG_KEY_0': 'core.bare',
+                     'UV_PROJECT_ENVIRONMENT': str(self.base / 'other venv'),
+                     'UV_WORKING_DIRECTORY': str(self.base)}
+        self.profile['steps'] = [['show', '{python}', '-c',
+            "import json, os; print('SEEN=' + json.dumps(sorted(n for n in os.environ "
+            "if n.startswith('GIT_CONFIG_') or n in ('UV_PROJECT_ENVIRONMENT', "
+            "'UV_WORKING_DIRECTORY', 'UV_CONTROL'))))"]]
+        self.commit_profile()
+        # UV_CONTROL proves the step does see inherited variables the launcher keeps.
+        result, report, output = self.launch(env=dict(self.env, **inherited, UV_CONTROL='kept'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = (output / report['steps'][-1]['log']).read_text()
+        self.assertIn('SEEN=["UV_CONTROL"]', log)
+
+    def test_base_that_looks_like_an_option_is_looked_up_as_a_ref(self):
+        # Git allows a ref with this name. Without --end-of-options, rev-parse
+        # reads it as an option and finds no commit.
+        self.git('update-ref', 'refs/heads/--odd', self.head)
+        result, report, _ = self.launch(extra=['--base=--odd'])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(report['base_ref'], '--odd')
+        self.assertEqual(report['base'], self.head)
+
     def test_timeout_cannot_pass(self):
         self.profile['steps'] = [['stall', '{python}', '-c',
             "import subprocess,sys; subprocess.run([sys.executable,'-c',"
